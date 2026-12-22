@@ -298,13 +298,20 @@ impl NivoServerResponse {
     }
 
     fn response(&self) -> Option<&serde_json::Value> {
-        self.data.get("data").and_then(|data| data.get("response"))
+        let response = self.data.get("data")?.get("response")?;
+
+        // The current watch page wraps the payload in `$watchV4.data`, while
+        // older pages returned the payload directly under `response`.
+        response
+            .get("$watchV4")
+            .and_then(|watch| watch.get("data"))
+            .or(Some(response))
     }
 
     fn domand(&self) -> Option<&serde_json::Value> {
         self.response()
             .and_then(|r| r.get("media"))
-            .and_then(|m| m.get("domand"))
+            .and_then(|m| m.get("domand").or_else(|| m.get("contents")))
     }
 
     pub fn program_title(&self) -> Option<String> {
@@ -324,8 +331,15 @@ impl NivoServerResponse {
     }
 
     fn access_right_key(&self) -> Option<String> {
-        self.domand()
-            .and_then(|media| media.get("accessRightKey"))
+        self.response()
+            .and_then(|response| response.get("media"))
+            .and_then(|media| {
+                media.get("accessRightKey").or_else(|| {
+                    media
+                        .get("domand")
+                        .and_then(|domand| domand.get("accessRightKey"))
+                })
+            })
             .and_then(|key| key.as_str())
             .map(|key| key.to_string())
     }
@@ -373,9 +387,44 @@ impl NivoServerResponse {
 
 #[cfg(test)]
 mod tests {
+    use reqwest::Client;
+    use serde_json::json;
+
     use crate::program::NivoServerResponse;
 
     use super::NicoEmbeddedData;
+
+    #[test]
+    fn supports_current_watch_v4_response_layout() {
+        let data = NivoServerResponse {
+            client: Client::new(),
+            data: json!({
+                "data": {
+                    "response": {
+                        "$watchV4": {
+                            "data": {
+                                "video": {"id": "so47194177"},
+                                "media": {
+                                    "accessRightKey": "access-key",
+                                    "contents": {
+                                        "videos": [{"id": "video-high", "isAvailable": true}],
+                                        "audios": [{"id": "audio-high", "isAvailable": true}]
+                                    }
+                                },
+                                "client": {"watchTrackId": "track-id"}
+                            }
+                        }
+                    }
+                }
+            }),
+        };
+
+        assert_eq!(data.video_id().as_deref(), Some("so47194177"));
+        assert_eq!(data.access_right_key().as_deref(), Some("access-key"));
+        assert_eq!(data.video_qualities(), Some(vec!["video-high".to_string()]));
+        assert_eq!(data.audio_qualities(), Some(vec!["audio-high".to_string()]));
+        assert_eq!(data.action_track_id().as_deref(), Some("track-id"));
+    }
 
     #[tokio::test]
     async fn test_get_live_info() -> anyhow::Result<()> {
