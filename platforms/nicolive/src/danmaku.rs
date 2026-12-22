@@ -37,7 +37,11 @@ pub struct DanmakuClient {
 }
 
 impl DanmakuClient {
-    pub async fn new(builder: ClientBuilder, view_uri: String) -> anyhow::Result<Self> {
+    pub async fn new(
+        builder: ClientBuilder,
+        view_uri: String,
+        user_session: Option<&str>,
+    ) -> anyhow::Result<Self> {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             reqwest::header::ORIGIN,
@@ -47,6 +51,12 @@ impl DanmakuClient {
             reqwest::header::REFERER,
             reqwest::header::HeaderValue::from_str("https://live.nicovideo.jp/")?,
         );
+        if let Some(user_session) = user_session {
+            headers.insert(
+                reqwest::header::COOKIE,
+                reqwest::header::HeaderValue::from_str(&format!("user_session={user_session}"))?,
+            );
+        }
         let client = builder
             .default_headers(headers)
             .user_agent(get_chrome_rua())
@@ -251,7 +261,7 @@ mod tests {
             }
         };
 
-        let client = DanmakuClient::new(Default::default(), message_server.view_uri).await?;
+        let client = DanmakuClient::new(Default::default(), message_server.view_uri, None).await?;
         let start_time = DateTime::<Utc>::from_str(&message_server.vpos_base_time)
             .map(|r| r.timestamp())
             .ok();
