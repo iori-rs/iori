@@ -73,8 +73,9 @@ impl NicoLiveInspector {
         builder: ClientBuilder,
         message_server: WatchMessageMessageServer,
         program_end_time: u64,
+        user_session: Option<&str>,
     ) -> anyhow::Result<DanmakuList> {
-        let client = DanmakuClient::new(builder, message_server.view_uri).await?;
+        let client = DanmakuClient::new(builder, message_server.view_uri, user_session).await?;
         let end_time = program_end_time + 30 * 60;
         let backward = client.get_backward_segment(end_time.to_string()).await?;
         let segment = backward
@@ -208,6 +209,7 @@ impl Inspect for NicoLiveInspector {
                     context.http.builder(),
                     message_server,
                     data.program_end_time(),
+                    user_session.as_deref(),
                 )
                 .await?;
             result.push(InspectPlaylist {
